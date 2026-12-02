@@ -68,6 +68,7 @@ impl SheetApp {
             name_box: None,
             keytips: keytips::KeyTips::default(),
             shots: control::Shots::default(),
+            picture_copy: None,
             capture_epoch: 0,
             capture_geometry: None,
             capture_geometry_from_raw: false,
@@ -140,6 +141,7 @@ impl SheetApp {
         // Screenshot results, deadlines and geometry validation belong to `logic`; `ui` only
         // issues the capture command (after every widget, so a command cannot be missed).
         control::drain_screenshots(self, ctx);
+        crate::picture_copy::drain(self);
         control::poll(self, ctx);
         // Printing feedback is polled once per frame, here, so hidden windows and logic-only
         // frames still see worker completion. `ui` and the desktop app no longer poll it.
@@ -277,6 +279,7 @@ impl SheetApp {
         // Requests are admitted in `logic`, for the root viewport, so only its pass issues them.
         if ctx.viewport_id() == egui::ViewportId::ROOT {
             control::issue_screenshots(self, &ctx);
+            crate::picture_copy::issue(self, &ctx);
         }
         if !ctx.input(|i| i.focused) {
             // Nothing else to do.

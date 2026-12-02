@@ -454,7 +454,8 @@ fn paint_panes(input: PanesInput<'_>, cf: &mut CfCache) -> Vec<PaneQuad> {
             continue;
         }
         let p = painter.with_clip_rect(*clip);
-        let active_row = app.ui.highlight_active_row.then_some(sel.active.row);
+        let picture = crate::picture_copy::hides_selection(app);
+        let active_row = (app.ui.highlight_active_row && !picture).then_some(sel.active.row);
         paint_quadrant(QuadrantPaint {
             painter: &p,
             geo,
@@ -467,7 +468,10 @@ fn paint_panes(input: PanesInput<'_>, cf: &mut CfCache) -> Vec<PaneQuad> {
             tokens: t,
             active_row,
         });
-        paint_selection(SelectionPaintInput { painter: &p, geo, sheet: sh, selection: sel, outline, tokens: t, app, rows: *rows, cols: *cols });
+        // Copy as Picture captures the cells alone, without the selection drawn over them.
+        if !picture {
+            paint_selection(SelectionPaintInput { painter: &p, geo, sheet: sh, selection: sel, outline, tokens: t, app, rows: *rows, cols: *cols });
+        }
     }
     // Freeze lines.
     if geo.fr > 0 {

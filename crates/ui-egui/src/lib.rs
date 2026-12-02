@@ -53,6 +53,7 @@ pub mod objects;
 pub mod outline;
 pub mod panes;
 pub mod paper_view;
+mod picture_copy;
 pub mod pivot_pane;
 pub mod printing;
 pub mod quick_analysis;
@@ -301,6 +302,8 @@ pub struct SheetApp {
     /// Transient ribbon keyboard navigation; never saved with UI preferences.
     pub keytips: keytips::KeyTips,
     pub(crate) shots: control::Shots,
+    /// A Copy as Picture waiting for its screenshot ([`picture_copy`]).
+    pub(crate) picture_copy: Option<picture_copy::PictureCopy>,
     /// Monotonic epoch of [`control::CaptureGeometry`]: any resize/DPI/zoom/surface change bumps
     /// it, including a change back to an earlier value, so a capture taken in another layout is
     /// never saved against the current geometry.
