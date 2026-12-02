@@ -2,7 +2,9 @@
 //! pasted into a mail, a chat or an image editor that takes no table.
 //!
 //! The picture is what the grid shows: `edit.copyAsPicture` hides the selection outline for a
-//! couple of frames, takes a screenshot of the window and crops it to the selected range. Only
+//! couple of frames, takes a screenshot of the window and crops it to the selected range, grown
+//! just enough to keep borders on the range's outside edges whole (they are stroked centered on
+//! the edge, so a bare range crop would halve them). Only
 //! cells on screen can be copied this way; a selection that runs off screen, crosses a frozen
 //! pane that is scrolled, or sits in Page Layout view is refused with a message saying so, never
 //! copied in part.
@@ -98,12 +100,18 @@ fn crop_rect(app: &SheetApp, sheet: usize, range: RangeRef) -> Result<Rect, Stri
     if crosses_rows || crosses_cols {
         return Err(NOT_ON_SCREEN.into());
     }
-    let rect = geo.mirror_rect(geo.range_rect(sh, range));
+    let logical = geo.range_rect(sh, range);
+    let rect = geo.mirror_rect(logical);
+    let cells = geo.mirror_rect(geo.cells);
     // Half a point of slack: edges land on fractional positions at some zoom levels.
-    if rect.width() < 1.0 || rect.height() < 1.0 || !geo.mirror_rect(geo.cells).expand(0.5).contains_rect(rect) {
+    if rect.width() < 1.0 || rect.height() < 1.0 || !cells.expand(0.5).contains_rect(rect) {
         return Err(NOT_ON_SCREEN.into());
     }
-    Ok(rect)
+    // Borders on the selection's outside edges are stroked centered on them, so the crop grows by
+    // their overhang (clipped to the grid) instead of cutting every outline's outer half away.
+    let o = crate::grid::outer_border_overhang(&d.wb, sheet, sh, range);
+    let grown = Rect::from_min_max(logical.min - egui::vec2(o.left, o.top), logical.max + egui::vec2(o.right, o.bottom));
+    Ok(geo.mirror_rect(grown).intersect(cells))
 }
 
 /// True while the grid should paint without the selection, active-row highlight and copy marquee.

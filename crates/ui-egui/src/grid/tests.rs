@@ -153,6 +153,35 @@ fn conditional_number_format_reaches_the_cell_text() {
 }
 
 #[test]
+fn copy_as_picture_margin_covers_the_outer_borders() {
+    // The crop for Copy as Picture grows by the overhang of borders on the range's outside
+    // edges: nothing without borders, more for heavier styles, and a border owned by the
+    // outside neighbour counts too.
+    let mut session = gridcraft_engine::Session::new();
+    session.new_workbook();
+    session.execute("home.borders", json!({"range": "B2:C3", "preset": "outside", "style": "thick"})).unwrap();
+    // E5's right border is drawn by its neighbour F5's left border.
+    session.execute("home.borders", json!({"range": "F5", "preset": "left", "style": "double"})).unwrap();
+    let wb = session.active().unwrap().wb.clone();
+    let sh = wb.sheet(0).unwrap();
+    let parse = |r: &str| RangeRef::parse(r).unwrap();
+
+    let none = super::outer_border_overhang(&wb, 0, sh, parse("H8:I9"));
+    assert_eq!((none.left, none.top, none.right, none.bottom), (0.0, 0.0, 0.0, 0.0));
+
+    let thick = super::outer_border_overhang(&wb, 0, sh, parse("B2:C3"));
+    assert!(thick.left > 0.0 && thick.top > 0.0 && thick.right > 0.0 && thick.bottom > 0.0);
+    // Inside the bordered block nothing sticks out of B2 except the block's own outline sides.
+    let inner = super::outer_border_overhang(&wb, 0, sh, parse("B2"));
+    assert_eq!((inner.right, inner.bottom), (0.0, 0.0));
+    assert!(inner.left > 0.0 && inner.top > 0.0);
+
+    let neighbour = super::outer_border_overhang(&wb, 0, sh, parse("E5"));
+    assert!(neighbour.right > thick.right, "a double border reaches further than a thick one");
+    assert_eq!((neighbour.left, neighbour.top, neighbour.bottom), (0.0, 0.0, 0.0));
+}
+
+#[test]
 fn filter_menu_uses_the_table_whose_header_was_clicked() {
     use gridcraft_engine::model::Table;
     let table = |id: u32, r0: u32, r1: u32| Table {

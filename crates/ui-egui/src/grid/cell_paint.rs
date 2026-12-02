@@ -1,6 +1,6 @@
 use super::geo::Geo;
 use super::{
-    BorderLine, BorderStyle, CellRef, CfCache, CfLook, Color, Color32, FontId, HAlign, MAX_COLS, Painter, PatternType, Pos2, RangeRef, Rect, Sheet,
+    BorderLine, BorderStyle, CellRef, CfCache, CfLook, Color, Color32, FontId, HAlign, MAX_COLS, MAX_ROWS, Painter, PatternType, Pos2, RangeRef, Rect, Sheet,
     Stroke, Style, Underline, VAlign, Value, Workbook, pos2, theme, vec2,
 };
 
@@ -260,6 +260,49 @@ pub(super) fn shrink_font(p: &Painter, text: &str, font: &FontId, room: f32) -> 
     // Glyph advances don't scale exactly linearly (rounding), so leave a little slack.
     let size = (font.size * room / natural * 0.97).max(1.0);
     Some(FontId::new(size, font.family.clone()))
+}
+
+/// How far borders drawn on `range`'s outside edges stick out past its rectangle, in screen
+/// points, one value per side. Border strokes are centered on the cell edge ([`paint_border`]),
+/// and either the edge cell or its outside neighbour may own the line, so Copy as Picture grows
+/// its crop by these margins to keep the outline whole. All zero when the perimeter has no
+/// borders. Stroke widths don't scale with zoom, so neither do these.
+pub(crate) struct BorderOverhang {
+    pub(crate) left: f32,
+    pub(crate) top: f32,
+    pub(crate) right: f32,
+    pub(crate) bottom: f32,
+}
+
+pub(crate) fn outer_border_overhang(wb: &Workbook, si: usize, sh: &Sheet, range: RangeRef) -> BorderOverhang {
+    let mut cf = CfCache::new();
+    // A stroke extends half its width past the edge it is centered on; Double runs two 1-point
+    // lines offset 1.5 points either side of it (`paint_border`).
+    let extend = |line: BorderLine| match line.style {
+        _ if line.is_none() => 0.0,
+        BorderStyle::Double => 2.0,
+        s => s.width() * 0.5,
+    };
+    let mut edge = |c: CellRef, own: fn(&Style) -> BorderLine, neighbour: Option<CellRef>, facing: fn(&Style) -> BorderLine| {
+        let a = extend(own(&look(wb, si, sh, c, &mut cf).0.style));
+        let b = neighbour.map_or(0.0, |n| extend(facing(&look(wb, si, sh, n, &mut cf).0.style)));
+        a.max(b)
+    };
+    let mut o = BorderOverhang { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 };
+    let (s, e) = (range.start, range.end);
+    for col in s.col..=e.col {
+        let above = s.row.checked_sub(1).map(|r| CellRef::new(r, col));
+        o.top = o.top.max(edge(CellRef::new(s.row, col), |st| st.borders.top, above, |st| st.borders.bottom));
+        let below = (e.row + 1 < MAX_ROWS).then(|| CellRef::new(e.row + 1, col));
+        o.bottom = o.bottom.max(edge(CellRef::new(e.row, col), |st| st.borders.bottom, below, |st| st.borders.top));
+    }
+    for row in s.row..=e.row {
+        let before = s.col.checked_sub(1).map(|c| CellRef::new(row, c));
+        o.left = o.left.max(edge(CellRef::new(row, s.col), |st| st.borders.left, before, |st| st.borders.right));
+        let after = (e.col + 1 < MAX_COLS).then(|| CellRef::new(row, e.col + 1));
+        o.right = o.right.max(edge(CellRef::new(row, e.col), |st| st.borders.right, after, |st| st.borders.left));
+    }
+    o
 }
 
 pub(crate) fn paint_border(p: &Painter, pts: [Pos2; 2], style: BorderStyle, col: Color32) {
